@@ -1,0 +1,114 @@
+<!-- ... existing code ... -->
+        let appMeta = {
+            clientId: DEFAULT_GOOGLE_CLIENT_ID,
+            connected: false,
+            lastBackupAt: null,
+            lastLocalBackupAt: null,
+            autoLocalEnabled: true,
+            fileId: null,
+            pendingSync: false,
+            accessToken: null,
+            tokenExpiresAt: 0
+        };
+<!-- ... existing code ... -->
+                const metaRaw = localStorage.getItem(META_KEY);
+                if (metaRaw) {
+                    appMeta = { ...appMeta, ...JSON.parse(metaRaw) };
+                    if (appMeta.accessToken && appMeta.tokenExpiresAt > Date.now() + 30000) {
+                        driveAccessToken = appMeta.accessToken;
+                        driveTokenExpiresAt = appMeta.tokenExpiresAt;
+                    } else {
+                        appMeta.accessToken = null;
+                        appMeta.tokenExpiresAt = 0;
+                    }
+                }
+                if (!appMeta.clientId && DEFAULT_GOOGLE_CLIENT_ID) {
+                    appMeta.clientId = DEFAULT_GOOGLE_CLIENT_ID;
+                }
+<!-- ... existing code ... -->
+                    driveAccessToken = resp.access_token;
+                    const expiresIn = Number(resp.expires_in) || 3500;
+                    driveTokenExpiresAt = Date.now() + expiresIn * 1000;
+                    appMeta.connected = true;
+                    appMeta.accessToken = driveAccessToken;
+                    appMeta.tokenExpiresAt = driveTokenExpiresAt;
+                    saveMeta();
+<!-- ... existing code ... -->
+        async function uploadBackupToDrive(isManual = false) {
+            const hasValidToken = driveAccessToken && Date.now() < driveTokenExpiresAt - 30000;
+            if (!hasValidToken) {
+                if (!isManual) {
+                    // حماية ضد رسالة Pop-ups blocked: لا نفتح نافذة Google في الخلفية أبداً
+                    const dot = el('sync-dot');
+                    const status = el('sync-status');
+                    if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                    if (status) status.textContent = 'محفوظ محلياً • اضغط الإعدادات لتجديد Drive';
+                    return;
+                }
+                const clientId = (el('google-client-id-input').value || appMeta.clientId || '').trim();
+                if (!clientId) {
+                    showToast('أدخل Google OAuth Client ID أولاً');
+                    return;
+                }
+                try {
+                    pendingDriveAction = 'upload';
+                    ensureTokenClient(clientId);
+                    // لا يُستدعى إلا بضغطة زر مباشرة من المستخدم لتجنب حظر النوافذ المنبثقة
+                    tokenClient.requestAccessToken({ prompt: appMeta.connected ? '' : 'consent' });
+                } catch (err) {
+                    pendingDriveAction = null;
+                    showToast('اسمح بالنوافذ المنبثقة (Pop-ups) من إعدادات المتصفح لربط Google Drive');
+                }
+                return;
+            }
+<!-- ... existing code ... -->
+                if (res.status === 401) {
+                    driveAccessToken = null;
+                    driveTokenExpiresAt = 0;
+                    appMeta.accessToken = null;
+                    appMeta.tokenExpiresAt = 0;
+                    saveMeta();
+                    if (isManual) showToast('انتهت صلاحية الجلسة، اضغط ربط Google Drive مرة أخرى');
+                    return;
+                }
+<!-- ... existing code ... -->
+        async function restoreBackupFromDrive(isManual = true) {
+            const hasValidToken = driveAccessToken && Date.now() < driveTokenExpiresAt - 30000;
+            if (!hasValidToken) {
+                if (!isManual) return;
+                const clientId = (el('google-client-id-input')?.value || appMeta.clientId || '').trim();
+                if (!clientId) {
+                    showToast('أدخل Google OAuth Client ID أولاً');
+                    return;
+                }
+                try {
+                    pendingDriveAction = 'restore';
+                    ensureTokenClient(clientId);
+                    tokenClient.requestAccessToken({ prompt: appMeta.connected ? '' : 'consent' });
+                } catch (err) {
+                    pendingDriveAction = null;
+                    showToast('اسمح بالنوافذ المنبثقة (Pop-ups) من إعدادات المتصفح لربط Google Drive');
+                }
+                return;
+            }
+<!-- ... existing code ... -->
+                if (res.status === 401) {
+                    driveAccessToken = null;
+                    driveTokenExpiresAt = 0;
+                    appMeta.accessToken = null;
+                    appMeta.tokenExpiresAt = 0;
+                    saveMeta();
+                    if (isManual) showToast('انتهت صلاحية الجلسة، اضغط ربط Google Drive مرة أخرى');
+                    return;
+                }
+<!-- ... existing code ... -->
+        // فحص دوري كل 30 ثانية لإعادة محاولة الرفع إلى Google Drive فقط إذا كانت الجلسة نشطة
+        setInterval(() => {
+            const hasValidToken = driveAccessToken && Date.now() < driveTokenExpiresAt - 30000;
+            if (navigator.onLine && appMeta.connected && hasValidToken && (appMeta.pendingSync || pendingOfflineBackup)) {
+                void uploadBackupToDrive(false);
+            }
+        }, 30000);
+    </script>
+</body>
+</html>
